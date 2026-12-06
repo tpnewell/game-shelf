@@ -60,6 +60,13 @@ input,select,button{font:inherit;color:inherit}
 .len{display:block;margin-top:2px;font:500 12px var(--mono);color:var(--muted)}
 .len b{font-weight:500;color:var(--ink)}
 .tb{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:left;cursor:pointer}
+.t.hascv{display:flex;gap:12px;align-items:center}
+.tx{min-width:0}
+.th{flex:none;width:40px;height:60px;object-fit:cover;border-radius:4px;background:var(--line)}
+.desc.hascv{display:flex;gap:16px;align-items:flex-start}
+.dbody{min-width:0;flex:1}
+.big{flex:none;width:150px;height:auto;border-radius:8px;background:var(--line)}
+@media (max-width:520px){.big{width:100px}}
 .tb::after{content:"▸";display:inline-block;margin-left:6px;color:var(--muted);font-size:12px;transition:transform .15s}
 .tb[aria-expanded="true"]::after{transform:rotate(90deg)}
 .tb:hover b{text-decoration:underline}
@@ -172,6 +179,7 @@ let SEED=[];
 let DESC={};
 // Time to beat from HowLongToBeat, keyed by id: [main story, main + sides, completionist] in hours (null = no data), or "endless".
 let HLTB={};
+let COVERS={};
 const PLATS=[
   {id:"switch",name:"Switch",c:"var(--sw)"},
   {id:"steam",name:"Steam",c:"var(--steam)"},
@@ -213,6 +221,13 @@ function reviewHtml(g){
   const stars=[1,2,3,4,5].map(n=>`<span class="star" style="--f:${fillOf(r,n)}"><span class="sg"><i></i></span><button type="button" data-rate="${n-.5}" data-id="${id}" aria-label="${n-.5} stars" aria-pressed="${r===n-.5}"></button><button type="button" data-rate="${n}" data-id="${id}" aria-label="${n} star${n>1?"s":""}" aria-pressed="${r===n}"></button></span>`).join("");
   return `<div class="review"><div class="rate"><span class="rv-label">My rating</span><span class="stars" data-stars="${id}" role="group" aria-label="Rating for ${esc(g.title)}">${stars}</span><span class="rv-val">${fmtRating(r)}</span>${r?`<button class="rv-clear" type="button" data-clear="${id}">Clear</button>`:""}</div><label class="rv-label" for="rv-${id}">My notes</label><textarea class="rv" id="rv-${id}" data-id="${id}" placeholder="Thoughts on this game…">${esc(saved.reviews[g.id]||"")}</textarea></div>`;
 }
+const STEAM_CDN="https://cdn.cloudflare.steamstatic.com/steam/apps/";
+function coverOf(id){const c=COVERS[id];if(c==null||c==="")return null;
+  if(/^\d+$/.test(String(c)))return{src:STEAM_CDN+c+"/library_600x900.jpg",fb:STEAM_CDN+c+"/header.jpg"};
+  return{src:String(c),fb:""}}
+const coverImg=(id,cls)=>{const c=coverOf(id);return c?`<img class="cv ${cls}" src="${esc(c.src)}" data-fb="${esc(c.fb)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`:""};
+document.addEventListener("error",e=>{const i=e.target;if(!(i instanceof HTMLImageElement)||!i.classList.contains("cv"))return;
+  const f=i.dataset.fb;if(f){i.dataset.fb="";i.src=f}else{const p=i.parentElement;i.remove();if(p)p.classList.remove("hascv")}},true);
 function build(){
   const map=new Map();
   [...SEED,...saved.added].forEach(g=>{
@@ -251,7 +266,8 @@ function render(){
     const d=DESC[g.id], isOpen=openDesc.has(g.id), r=saved.ratings[g.id];
     const marks=`${r?`<span class="rt" title="My rating">★ ${r}</span>`:""}<span class="nt" data-nt="${esc(g.id)}" title="Has notes" ${hasNote(g.id)?"":"hidden"}>✎ note</span>`;
     const title=`<button class="tb" type="button" data-open="${esc(g.id)}" aria-expanded="${isOpen?"true":"false"}"><b>${esc(g.title)}</b></button>${marks}`;
-    return `<div class="row"><div class="t">${title}${g.kind==="software"?`<span class="flag">Software</span>`:""}${!ownedOf(g)?`<span class="flag">${g.platforms.includes("steamfam")?"Family-shared":"PS Plus"}</span>`:""}${g.note?`<span class="note">${esc(g.note)}</span>`:""}${lenHtml(g.id)}</div><div class="chips">${chips}</div><div style="display:flex;gap:4px;align-items:center">${sel}${del}</div>${isOpen?`<div class="desc">${d?`<p>${esc(d)}</p>`:""}${reviewHtml(g)}</div>`:""}</div>`;
+    const th=coverImg(g.id,"th");
+    return `<div class="row"><div class="t${th?" hascv":""}">${th}<div class="tx">${title}${g.kind==="software"?`<span class="flag">Software</span>`:""}${!ownedOf(g)?`<span class="flag">${g.platforms.includes("steamfam")?"Family-shared":"PS Plus"}</span>`:""}${g.note?`<span class="note">${esc(g.note)}</span>`:""}${lenHtml(g.id)}</div></div><div class="chips">${chips}</div><div style="display:flex;gap:4px;align-items:center">${sel}${del}</div>${isOpen?(()=>{const bg=coverImg(g.id,"big");return `<div class="desc${bg?" hascv":""}">${bg}<div class="dbody">${d?`<p>${esc(d)}</p>`:""}${reviewHtml(g)}</div></div>`})():""}</div>`;
   }).join(""):`<div class="empty">No titles match this filter.</div>`;
   $("#foot").textContent=`Showing ${rows.length} of ${vis.length}. Click a title for its description and to add your star rating and notes. Everything you change is saved to your private GitHub repo.`;
 }
@@ -307,7 +323,7 @@ const b64d=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,""))
 const api=(path,opt={})=>fetch(`https://api.github.com/repos/${encodeURIComponent(gh.owner)}/${DATA_REPO}/contents/${path}`,{cache:"no-store",...opt,headers:{Authorization:`Bearer ${gh.token}`,"X-GitHub-Api-Version":"2022-11-28",Accept:"application/vnd.github+json",...(opt.headers||{})}});
 const fail=(what,r)=>Object.assign(new Error(what),{status:r.status});
 function setSync(state,msg){const el=$("#sync");el.hidden=false;el.dataset.state=state;el.textContent=msg}
-function useLib(lib){SEED=lib.games||[];DESC=lib.desc||{};HLTB=lib.hltb||{}}
+function useLib(lib){SEED=lib.games||[];DESC=lib.desc||{};HLTB=lib.hltb||{};COVERS=lib.covers||{}}
 async function pullLibrary(){
   const r=await api("library.json",{headers:{Accept:"application/vnd.github.raw+json"}});
   if(!r.ok)throw fail("library",r);
